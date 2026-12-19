@@ -1,6 +1,9 @@
 # 紅月の剣士 — Les Lames de la Lune Rouge (code source)
 
 Court métrage d'animation (~5 min) généré entièrement par code : images, musique, bruitages, sous-titres.
+
+Version 2 : animation refaite façon anime classique — personnages en couleur encrés, têtes qui tournent,
+ombres cel, champ/contrechamp, poses d'anticipation et traînées de mouvement dans les combats.
 Voix japonaises : moteur VOICEVOX (image Docker `voicevox/voicevox_engine:cpu-latest`).
 
 ## Refaire le film
@@ -16,7 +19,9 @@ Voix japonaises : moteur VOICEVOX (image Docker `voicevox/voicevox_engine:cpu-la
 ## Fichiers
 
 - `screenplay.py` : scénario, dialogues japonais + sous-titres français, découpage en plans, effets sonores.
-- `render/chars.js` : personnages (bustes avec synchro labiale, yeux, silhouettes en pied, sabres).
+- `render/chars.js` : personnages — tête pseudo-3D (pile de sections elliptiques) qui tourne en vue de 3/4,
+  encrage (contours), ombrage en aplats (cel shading), synchro labiale, clignements, respiration ;
+  personnages en pied en couleur (haori, hakama, sabres) avec visage, et mode silhouette pour les contre-jours.
 - `render/lib.js` : décors et effets (lune, bambous, flammes, pétales, coupes de sabre, fils écarlates…).
 - `render/shots.js` : les ~68 plans du film.
 - `render/main.js` : moteur de rendu (tremblements, flashs, fondus, bandes cinéma, sous-titres).
