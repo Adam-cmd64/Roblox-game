@@ -426,13 +426,53 @@ koto_arp(a + 0.3, b - 3, [[0, 2, 4, 7], [1, 3, 5, 6], [0, 2, 5, 7], [-1, 2, 4, 6
 melody(a + 1.5, [(0, 4, 1.4), (1.5, 5, 0.6), (2.2, 6, 2.0), (4.4, 7, 1.2), (5.7, 6, 0.8), (6.6, 4, 3.0)], YO, D4, 0.5)
 
 # ─────────────── bruitages ───────────────
+def noise_path(fc, q=0.3, n=40):
+    """bruit en bande étroite qui suit une trajectoire de fréquence (tableau fc)"""
+    s = np.zeros(len(fc))
+    for i in range(n):
+        off = 1 + q * (rng.random() * 2 - 1)
+        s += np.sin(2 * np.pi * np.cumsum(fc * off) / SR + rng.random() * 6.28)
+    return s / np.sqrt(n)
+
+def bar_ring(f0, d, decay=2.0, stereo=True, beat=0.004):
+    """résonance d'une lame d'acier (modes inharmoniques d'une barre libre) + battements"""
+    t = tt(d)
+    modes = [(1.0, 1.0, 1.0), (2.756, 0.7, 1.8), (5.404, 0.45, 3.2), (8.933, 0.3, 5.0), (13.34, 0.18, 7.0)]
+    out = np.zeros((len(t), 2))
+    for ch in (0, 1):
+        for r, a, dk in modes:
+            f = f0 * r * (1 + (rng.random() - 0.5) * 0.004)
+            if f > 18000: continue
+            for det in (0, beat * (1 + ch * 0.6)):  # paires désaccordées -> battements
+                out[:, ch] += a * 0.6 * np.sin(2 * np.pi * f * (1 + det) * t + rng.random() * 6.28) * np.exp(-t * decay * dk)
+    return out if stereo else out.mean(1)
+
+def swing_sound(d=0.24, f_lo=500, f_hi=3200, peak=0.68, heavy=False):
+    """souffle d'une lame qui fend l'air : bande qui monte puis redescend, pic au moment le plus rapide"""
+    t = tt(d); u = t / d
+    fc = f_lo + (f_hi - f_lo) * np.exp(-((u - peak) / 0.22) ** 2)
+    env = np.where(u < peak, (u / peak) ** 2.2, np.exp(-(u - peak) / (1 - peak) * 4))
+    s = noise_path(fc, 0.35, 40) * env
+    s += 0.25 * np.sin(2 * np.pi * np.cumsum(fc * 0.9) / SR) * env ** 2  # sifflement
+    if heavy:
+        s += lp(rng.standard_normal(len(t)), 260) * env * 2.2
+    return s
+
 def sfx_sound(name):
+    if name == 'swing':
+        return swing_sound(0.24 + rng.random() * 0.05, 450 + rng.random() * 150, 2800 + rng.random() * 800)
+    if name == 'swing_big':
+        return swing_sound(0.55, 180, 1600, 0.6, heavy=True)
     if name in ('slash', 'whoosh'):
-        d = 0.35 if name == 'slash' else 0.5
-        s = noise_sweep(d, 6000 if name == 'slash' else 1500, 1200 if name == 'slash' else 400, 0.5) * np.sin(np.pi * tt(d) / d) ** 2
-        if name == 'slash':
-            s += 0.4 * np.sin(2 * np.pi * 3200 * tt(d)) * np.exp(-tt(d) * 14)
-        return s * 0.6
+        if name == 'whoosh':
+            d = 0.5
+            return noise_sweep(d, 1500, 400, 0.5) * np.sin(np.pi * tt(d) / d) ** 2 * 0.6
+        s = swing_sound(0.3, 700, 4200, 0.45)
+        sh = bar_ring(2400 + rng.random() * 600, 0.5, 6.0).mean(1) * 0.35
+        hi = hp(rng.standard_normal(int(0.3 * SR)), 6000) * np.exp(-tt(0.3) * 18) * 0.5
+        out = np.zeros(int(0.6 * SR)); out[:len(s)] += s; out[int(0.12 * SR):int(0.12 * SR) + len(sh)] += sh[:len(out) - int(0.12 * SR)]
+        out[int(0.1 * SR):int(0.1 * SR) + len(hi)] += hi
+        return out
     if name == 'slash_big':
         d = 1.2
         s = noise_sweep(d, 8000, 300, 0.6) * np.exp(-tt(d) * 3) * np.minimum(1, tt(d) * 50)
@@ -441,9 +481,9 @@ def sfx_sound(name):
     if name in ('shing', 'draw'):
         d = 2.2
         t = tt(d); s = np.zeros_like(t)
-        for r, a in [(1, 1), (2.4, .6), (3.9, .4), (5.3, .3)]:
-            s += a * np.sin(2 * np.pi * 1800 * r * t) * np.exp(-t * (1.5 + r))
-        sw = noise_sweep(0.5, 2000, 8000, 0.3) * np.linspace(1, 0, int(0.5 * SR)) * (0.8 if name == 'draw' else 0.3)
+        i0 = int(0.3 * SR)  # la lame quitte le fourreau
+        s[i0:] += bar_ring(1750 + rng.random() * 200, d - 0.3, 1.3).mean(1)[:len(s) - i0] * 1.4
+        sw = noise_sweep(0.5, 1500, 8000, 0.3) * np.linspace(0.3, 1, int(0.5 * SR)) ** 2 * np.clip((0.5 - tt(0.5)) * 30, 0, 1) * (0.9 if name == 'draw' else 0.4)
         s[:len(sw)] += sw
         return s * 0.25
     if name == 'sheath':
@@ -454,28 +494,82 @@ def sfx_sound(name):
         k = np.sin(2 * np.pi * 2200 * tt(0.15)) * np.exp(-tt(0.15) * 40) + bp(rng.standard_normal(int(0.15 * SR)), 2000, 8000) * np.exp(-tt(0.15) * 60)
         out[i:i + len(k)] += k * 0.8
         return out * 0.6
-    if name == 'clash':
-        d = 1.5; t = tt(d); s = np.zeros_like(t)
-        for r, a in [(1, 1), (1.47, .7), (2.09, .6), (2.56, .5), (3.7, .4), (5.1, .3)]:
-            s += a * np.sin(2 * np.pi * 1300 * r * t + rng.random()) * np.exp(-t * (3 + r * 1.5))
-        s += 1.5 * hp(rng.standard_normal(len(t)), 2000) * np.exp(-t * 40)
-        return np.tanh(s * 0.6) * 0.6
+    if name in ('clash', 'clash_big'):
+        big = name == 'clash_big'
+        d = 3.0 if big else 1.8; t = tt(d)
+        # 1) claquement : clic large bande + crépitement aigu
+        click = np.zeros(len(t)); click[:int(0.002 * SR)] = rng.standard_normal(int(0.002 * SR)) * 3
+        crack = bp(rng.standard_normal(len(t)), 2500, 11000) * np.exp(-t * (28 if big else 45))
+        # 2) chant de l'acier (deux lames -> deux fondamentales)
+        f1 = 1050 + rng.random() * 350; f2 = f1 * (1.12 + rng.random() * 0.1)
+        ring = bar_ring(f1, d, 1.1 if big else 1.6) + 0.7 * bar_ring(f2, d, 1.4 if big else 2.0)
+        # 3) glissement des lames (frottement bref)
+        sc_ = bp(rng.standard_normal(len(t)), 1800, 6500) * np.exp(-t * 14) * (0.6 + 0.4 * np.sin(2 * np.pi * 37 * t)) * np.clip(t * 60, 0, 1)
+        # 4) choc dans les bras / le sol
+        f = (95 if big else 130) * (1 + 1.2 * np.exp(-t * 30))
+        thump = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * (6 if big else 14))
+        mono = 1.4 * click + 0.9 * crack + 0.5 * sc_ + (1.4 if big else 0.6) * thump
+        if big:
+            mono += lp(rng.standard_normal(len(t)), 500) * np.exp(-t * 3.5) * 0.9  # souffle de l'onde de choc
+        out = ring * (0.55 if big else 0.5) + mono[:, None] * np.array([[0.95, 1.05]])
+        return np.tanh(out * 1.3)
+    if name == 'grind':
+        d = 3.6; t = tt(d)
+        stick = np.abs(np.sin(2 * np.pi * (18 + 9 * np.sin(2 * np.pi * 0.7 * t)) * t)) ** 3
+        s = lp(bp(rng.standard_normal(len(t)), 1500, 7000), 5000) * (0.3 + 0.7 * stick)
+        s += 0.4 * bar_ring(1400, d, 0.6).mean(1) * (0.5 + 0.5 * stick)
+        s += 0.15 * np.sin(2 * np.pi * (3100 + 120 * np.sin(2 * np.pi * 3 * t)) * t)  # crissement
+        s += lp(rng.standard_normal(len(t)), 180) * 0.5  # pression
+        env = np.clip(t * 8, 0, 1) * np.clip((d - t) * 2, 0, 1) * (0.8 + 0.2 * np.sin(2 * np.pi * 0.5 * t))
+        return s * env
+    if name == 'shatter':
+        d = 2.0; t = tt(d); s = np.zeros(len(t))
+        for k in range(40):  # éclats
+            i = int(rng.random() ** 2 * 0.8 * SR); n_ = int(0.06 * SR)
+            f = 3000 + rng.random() * 7000
+            s[i:i + n_] += np.sin(2 * np.pi * f * tt(0.06)) * np.exp(-tt(0.06) * 90) * (0.4 + rng.random())
+        for k in range(5):  # fils qui cassent
+            i = int(rng.random() * 0.25 * SR); dd = 0.5
+            f = 300 + rng.random() * 500
+            tw_ = np.sin(2 * np.pi * np.cumsum(f * (1 - 0.35 * tt(dd) / dd)) / SR) * np.exp(-tt(dd) * 7)
+            s[i:i + len(tw_)] += tw_ * 0.6
+        s += hp(rng.standard_normal(len(t)), 4000) * np.exp(-t * 12) * 0.8
+        return s
+    if name == 'forge':
+        d = 1.6; t = tt(d); u = t / d
+        s = np.zeros(len(t))
+        for k in range(6):  # cordes tendues qui montent
+            f = (180 + k * 37) * (1 + 3 * u ** 2)
+            ph = 2 * np.pi * np.cumsum(f) / SR
+            s += (np.sin(ph) + 0.3 * np.sin(2 * ph) + 0.15 * np.sin(3 * ph)) * 0.2
+        s *= np.clip(u * 3, 0, 1) * np.clip((0.75 - u) * 20, 0, 1)
+        ring = bar_ring(1900, d, 1.2).mean(1)
+        i = int(0.72 * d * SR); s[i:] += ring[:len(s) - i] * 0.9
+        s += noise_sweep(d, 800, 6000, 0.3) * np.clip(u / 0.72, 0, 1) ** 2 * (u < 0.74) * 0.5
+        return s
     if name in ('impact', 'impact_big', 'boom', 'crash', 'land'):
         big = name == 'impact_big'
         d = 3.0 if big else 1.4; t = tt(d)
         f = (40 if big else 55) * (1 + 2.5 * np.exp(-t * 18))
         s = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * (1.2 if big else 3.5))
         s += lp(rng.standard_normal(len(t)), 900 if name != 'crash' else 3000) * np.exp(-t * (4 if big else 9)) * (1.2 if name == 'crash' else 0.8)
+        if name in ('impact', 'impact_big'):  # craquement sec au contact
+            s += bp(rng.standard_normal(len(t)), 400, 4000) * np.exp(-t * 35) * 1.2
         g = {'impact': 0.9, 'impact_big': 1.0, 'boom': 0.8, 'crash': 0.6, 'land': 0.35}[name]
         return np.tanh(s * 1.5) * g
     if name == 'threads':
-        d = 1.0; t = tt(d)
-        s = np.zeros_like(t)
-        for k in range(6):
-            f = 600 + k * 230
-            s += np.sin(2 * np.pi * f * t * (1 + 0.5 * t)) * np.exp(-t * (6 + k)) * np.minimum(1, (t - k * 0.04).clip(0) * 200)
-        s += noise_sweep(d, 3000, 6000, 0.2) * np.exp(-t * 5) * 0.5
-        return s * 0.25
+        d = 1.2; t = tt(d)
+        s = swing_sound(0.18, 900, 5000, 0.85) * 0.5
+        s = np.concatenate([s, np.zeros(len(t) - len(s))])
+        i = int(0.17 * SR)
+        crack = hp(rng.standard_normal(int(0.03 * SR)), 2500) * np.exp(-tt(0.03) * 150) * 2.5  # claquement de fouet
+        s[i:i + len(crack)] += crack
+        for k in range(3):  # fils qui vibrent
+            f = 160 + k * 95 + rng.random() * 30; dd = 0.9
+            ph = 2 * np.pi * np.cumsum(f * (1 + 0.08 * np.exp(-tt(dd) * 12))) / SR
+            tw_ = (np.sin(ph) + 0.5 * np.sin(2.01 * ph) + 0.3 * np.sin(3.03 * ph)) * np.exp(-tt(dd) * 5)
+            j = i + int(k * 0.035 * SR); s[j:j + len(tw_)] += tw_[:len(s) - j] * 0.4
+        return s
     if name in ('fire', 'aura', 'ignite'):
         d = {'fire': 1.4, 'aura': 3.5, 'ignite': 2.2}[name]; t = tt(d)
         s = lp(rng.standard_normal(len(t)), 1200) * np.sin(np.pi * t / d) ** 0.5
@@ -528,7 +622,7 @@ def sfx_sound(name):
     return np.zeros(10)
 
 cache = {}
-PEAK = dict(slash=0.5, whoosh=0.35, slash_big=0.8, shing=0.35, draw=0.45, sheath=0.5, clash=0.7, impact=0.85, impact_big=1.0,
+PEAK = dict(swing=0.42, swing_big=0.6, clash_big=0.95, grind=0.28, shatter=0.6, forge=0.5, slash=0.5, whoosh=0.35, slash_big=0.8, shing=0.35, draw=0.45, sheath=0.5, clash=0.8, impact=0.85, impact_big=1.0,
             boom=0.8, crash=0.5, land=0.3, threads=0.4, fire=0.35, aura=0.5, ignite=0.4, charge=0.45, dash=0.6, bell=0.4,
             card=0.4, eye=0.5, sting=0.5, heartbeat=0.7, grip=0.15, gust=0.35, petal=0.3, crumble=0.25)
 for e in TL['sfx']:

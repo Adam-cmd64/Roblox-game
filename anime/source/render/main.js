@@ -30,8 +30,8 @@ const GRAIN = [0, 1, 2, 3].map(k => {
   return c;
 });
 
-const SHAKE = { impact: [16, 0.45], impact_big: [26, 1.2], clash: [9, 0.3], boom: [8, 0.5], crash: [10, 0.45], slash_big: [12, 0.5], land: [5, 0.25], threads: [4, 0.3], aura: [6, 1.0], dash: [10, 0.6] };
-const FLASH = { impact_big: [1, 0.35], slash_big: [0.8, 0.25], clash: [0.35, 0.1], impact: [0.5, 0.15], card: [0.6, 0.15], boom: [0.3, 0.15] };
+const SHAKE = { clash_big: [18, 0.5], shatter: [12, 0.4], swing_big: [4, 0.25], forge: [6, 0.4], impact: [16, 0.45], impact_big: [26, 1.2], clash: [9, 0.3], boom: [8, 0.5], crash: [10, 0.45], slash_big: [12, 0.5], land: [5, 0.25], threads: [4, 0.3], aura: [6, 1.0], dash: [10, 0.6] };
+const FLASH = { clash_big: [0.55, 0.12], impact_big: [1, 0.35], slash_big: [0.8, 0.25], clash: [0.18, 0.07], impact: [0.5, 0.15], card: [0.6, 0.15], boom: [0.3, 0.15] };
 const FADE_IN = { prologue: ['#000', 2.0], forest: ['#000', 0.8], flashback: ['#fff', 0.9], counter: ['#fff', 0.35], dawn: ['#fff', 1.4], tease: ['#000', 1.0], credits: ['#000', 0.6], title: ['#000', 0.25] };
 const FADE_OUT = { prologue: ['#000', 0.35], final: ['#fff', 1.0], tease: ['#000', 0.0], dawn: ['#000', 0.6], credits: ['#000', 1.0] };
 const ITALIC = new Set(['narr', 'master', 'mystery']);
@@ -125,7 +125,7 @@ function renderFrame(ctx, t) {
   if (fo && scene.end - t < fo[1]) { ctx.globalAlpha = 1 - (scene.end - t) / fo[1]; ctx.fillStyle = fo[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   // bandes cinéma
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, BAR); ctx.fillRect(0, H - BAR, W, BAR);
-  subtitle(ctx, t);
+  if (!process.env.NOSUB) subtitle(ctx, t);
 }
 
 async function main() {

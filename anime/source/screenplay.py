@@ -15,17 +15,17 @@ Scénario + découpage. Chaque entrée fait avancer le curseur temporel.
 # Personnages -> voix VOICEVOX (style id) et réglages par défaut
 VOICES = {
     'ren':     dict(name='蓮',   fr='Ren',        styles={'n': 11, 'shout': 40, 'sad': 41, 'joy': 39},
-                    speed=1.0, pitch=0.0, inton=1.25),
+                    speed=0.97, pitch=-0.075, inton=1.25, style_pitch={'joy': -0.05}),
     'suzu':    dict(name='鈴',   fr='Suzu',       styles={'n': 94, 'angry': 95, 'weak': 98, 'shy': 97, 'whisper': 96},
                     speed=1.02, pitch=0.0, inton=1.2),
     'demon':   dict(name='朧月', fr='Oborozuki',  styles={'n': 13, 'cold': 82, 'joy': 83, 'sad': 85, 'whisper': 86},
-                    speed=0.92, pitch=-0.04, inton=1.35),
+                    speed=0.9, pitch=-0.08, inton=1.35),
     'narr':    dict(name='語り', fr='Narrateur',  styles={'n': 52},
-                    speed=0.9, pitch=-0.02, inton=1.1),
+                    speed=0.9, pitch=-0.05, inton=1.1),
     'master':  dict(name='師匠', fr='Maître',     styles={'n': 42},
-                    speed=0.88, pitch=-0.02, inton=1.1),
+                    speed=0.88, pitch=-0.04, inton=1.1),
     'mystery': dict(name='？？？', fr='???',      styles={'n': 101},
-                    speed=0.85, pitch=-0.03, inton=1.2),
+                    speed=0.85, pitch=-0.06, inton=1.2),
 }
 
 SCRIPT = []
@@ -160,7 +160,20 @@ SH('suzu_hit'); X('impact', 1.0, 0.1); X('crash', 0.8, 0.55); W(1.8)
 SH('ren_shout')
 L('ren', '鈴ッ！', 'Suzu !', say='すずっ！', style='shout')
 W(0.2)
-SH('clash'); X('clash', 1.0, 0.25); X('clash', 0.9, 0.85); X('clash', 1.0, 1.4); X('clash', 1.0, 2.0); W(2.6)
+SH('demon_blade'); X('threads', 0.7, 0.2)
+L('demon', '糸よ――刃となれ。', 'Fils… devenez lame.', say='いとよ、やいばとなれ。', style='cold')
+M('blade'); X('forge', 1.0, -0.05); W(1.0)
+SH('duel_charge'); X('dash', 0.7, 0.0); X('swing', 0.8, 0.62); X('swing', 0.7, 0.66); X('clash_big', 1.0, 0.85); W(1.7)
+SH('duel_exchange')
+for c, g in [(0.45, 1.0), (1.05, 0.95), (1.62, 1.0), (2.2, 0.95)]:
+    X('swing', 0.8, c - 0.16); X('clash', g, c)
+X('swing', 0.8, 2.66); X('swing', 0.7, 2.7); X('clash_big', 1.0, 2.85); W(3.5)
+SH('duel_lock'); X('grind', 0.9, 0.0)
+L('demon', 'その程度か、小僧？', 'C\'est tout ce que tu as, gamin ?', say='そのていどか、こぞう？', style='cold', speed=0.95)
+W(0.1)
+L('ren', 'まだだッ！', 'Pas encore !', say='まだだっ！', style='shout')
+W(0.35)
+SH('duel_break'); X('swing_big', 1.0, 0.25); X('slash_big', 0.6, 0.45); X('land', 0.8, 1.05); W(1.7)
 SH('ren_tech1'); X('fire', 0.9)
 L('ren', '蒼炎流・弐ノ型――', 'Style de la Flamme bleue — Deuxième forme…',
   say='そうえんりゅう、にのかた。', style='shout', speed=1.05)
@@ -239,6 +252,7 @@ W(0.2)
 SH('ren_stance2')
 L('ren', '天穿ち！！', 'Perce-Ciel !!', say='あまうがち！', style='shout', inton=1.7, vol=1.1)
 SH('dash'); X('dash', 1.0); W(0.9)
+SH('final_clash'); X('swing_big', 0.9, 0.18); X('clash_big', 1.0, 0.3); X('shatter', 1.0, 0.36); W(1.25)
 SH('impact_frames'); X('impact_big', 1.0); W(1.5)
 SH('moon_split'); X('slash_big', 1.0, 0.1); W(2.6)
 SH('aftermath'); W(2.0)

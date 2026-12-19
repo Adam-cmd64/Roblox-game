@@ -489,14 +489,25 @@ S.suzu_attack = (ctx, T) => {
     const a = r() * TAU + T.t * (2 + r() * 2), d = 80 + r() * 520 * (0.6 + 0.4 * Math.sin(T.t + i));
     L.petal(ctx, 640 + Math.cos(a) * d, 360 + Math.sin(a) * d * 0.6, 1.5 + r() * 2, a * 2, Math.sin(a * 3), '#ffc2dc', '#f05a9a');
   }
-  const p = prog(t, 0, 1.2), d = easeOut(prog(t, pm, pm + 0.5));
+  const p = prog(t, 0, 1.2);
   const so = { s: 2.0, rim: '#ffe0ee', rimDir: [2, -3], swordGlow: PINK, swordA: 1.5, tint: TN.pink, E: EX.fight };
-  if (t < pm) figure(ctx, 'suzu', { ...so, x: lerp(300, 560, easeOut(p)), y: lerp(760, 560, easeOut(p)), pose: strikePose('leap', 'windup', smooth(prog(t, pm - 0.5, pm))), rot: 0.15 }, tw(T.t));
-  else smearFigure(ctx, 'suzu', { ...so, x: lerp(560, 860, d), y: lerp(560, 620, d) }, 'windup', 'follow', easeOut(prog(t, pm, pm + 0.3)), tw(T.t));
+  const sl = T.sfxLocal('slash');
+  if (t < pm) figure(ctx, 'suzu', { ...so, x: lerp(300, 560, easeOut(p)), y: lerp(760, 600, easeOut(p)), pose: strikePose('leap', 'windup', smooth(prog(t, pm - 0.5, pm))), rot: 0.15 * (1 - smooth(prog(t, pm - 0.5, pm))) }, T.t);
+  else {
+    // quatre coups enchaînés, chacun calé sur un son de lame
+    const seq = [['high', 'cut'], ['lowready', 'rise'], ['windup', 'sweep'], ['high', 'follow']];
+    const K = [{ t: pm, pose: 'windup', x: 560, y: 600 }];
+    let x = 560;
+    sl.forEach((st, k) => { const [w, h] = seq[k % 4]; K.push({ t: st - 0.12, pose: w, x, y: 600, e: 'io' }); x += 34; K.push({ t: st + 0.03, pose: h, x, y: 600, e: 'snap' }); });
+    if (sl.length) K.push({ t: sl[sl.length - 1] + 0.5, pose: 'follow', x: x + 10, y: 600, e: 'out' });
+    const st = D.sample(K, t);
+    figure(ctx, 'suzu', { ...so, x: st.x, y: st.y, pose: st.P }, T.t);
+    D.trail(ctx, K, t, 2.0, 1, { color: '#ff7ab8', w: 9 });
+  }
   // coupes roses
-  for (const [k, st] of T.sfxLocal('slash').entries()) {
-    const q = prog(t, st, st + 0.45), ang = k * 1.3;
-    L.slashArc(ctx, 700 + k * 40, 360, 280 + k * 40, ang, ang + 2.8, q, { color: '#ff7ab8', width: 60, glow: 40, fade: 1 - prog(t, st + 0.4, st + 0.8) });
+  for (const [k, st] of sl.entries()) {
+    const q = prog(t, st, st + 0.35), ang = k * 1.3;
+    L.slashArc(ctx, 700 + k * 40, 360, 300 + k * 40, ang, ang + 2.8, q, { color: '#ff7ab8', width: 40, glow: 40, fade: 1 - prog(t, st + 0.3, st + 0.7) });
   }
   techText(ctx, '桜花流　壱ノ型', '花吹雪', prog(t, pm - 1.6, pm + 0.6), { glow: '#ff5fa8', color: '#ffe0ee' });
 };
@@ -1017,3 +1028,186 @@ S.credits = (ctx, T) => {
 };
 
 module.exports = S;
+
+// ───────────────────────── DUEL (chorégraphie) ─────────────────────────
+const D = require('./duel');
+const GY = 640;
+const contactsOf = T => [...T.sfxLocal('clash'), ...T.sfxLocal('clash_big')].sort((a, b) => a - b);
+const DIR = { ren: 1, demon: -1 };
+// construit les clés d'un échange de coups à partir des temps de choc (temps d'action)
+function buildBeats(A, start, beats, s) {
+  const K = { ren: [{ t: -5, pose: start.ren.pose, x: start.ren.x, y: GY }], demon: [{ t: -5, pose: start.demon.pose, x: start.demon.x, y: GY }] };
+  const pos = { ren: start.ren.x, demon: start.demon.x };
+  beats.forEach((b, i) => {
+    const a = A[i]; if (a == null) return;
+    const att = b.att, def = att === 'ren' ? 'demon' : 'ren';
+    const fa = DIR[att], fd = DIR[def];
+    // défenseur : se met en garde au dernier moment, puis est repoussé
+    if (b.def) {
+      const dx = pos[def] + (b.defStep || 0) * fd;
+      K[def].push({ t: a - (b.defT ?? 0.13), pose: b.def, x: dx, y: GY, e: 'snap' });
+      pos[def] = dx;
+    }
+    // attaquant : élan puis frappe
+    const wx = pos[att] + (b.step ?? 30) * fa;
+    K[att].push({ t: a - (b.windT ?? 0.28), pose: b.wind, x: wx, y: GY, e: 'io' });
+    const hitSt = { P: POSES[b.hit], x: 0, y: GY, rot: 0 };
+    let cx = wx + (b.lunge ?? 40) * fa;
+    if (b.def) cx = D.alignX(hitSt, s, fa, { P: POSES[b.def], x: pos[def], y: GY, rot: 0 }, s, fd);
+    K[att].push({ t: a, pose: b.hit, x: cx, y: GY, e: 'snap' });
+    pos[att] = cx;
+    // après le choc : recul / poussée
+    const push = b.push ?? 22, rec = b.recoil ?? 10;
+    K[att].push({ t: a + 0.17, pose: b.hit, x: cx - rec * fa, y: GY, e: 'out' }); pos[att] = cx - rec * fa;
+    if (b.def) { K[def].push({ t: a + 0.17, pose: b.def, x: pos[def] - push * fd, y: GY, e: 'out' }); pos[def] -= push * fd; }
+    if (b.after) for (const w of ['ren', 'demon']) if (b.after[w]) { const q = b.after[w]; K[w].push({ t: a + q.dt, pose: q.pose, x: pos[w] + (q.dx || 0) * DIR[w], y: GY, e: q.e || 'io' }); pos[w] += (q.dx || 0) * DIR[w]; }
+  });
+  return K;
+}
+const REN_F = (E) => ({ rim: BLUE, swordGlow: BLUE, swordA: 1.1, tint: TN.red, E: E || EX.fight, yaw: 0.6 });
+const DEM_F = (E) => ({ rim: RED, swordA: 1.2, tint: TN.red, wind: 1.6, E: E || { angry: 0.8, mouthShape: 'grit', mouth: 0.3, eyeOpen: 0.9 }, yaw: 0.55 });
+
+function duelBg(ctx, T, pan = 0, opt = {}) {
+  rooftopScene(ctx, T.t, { moonX: 640 + pan * 0.15, moonY: opt.moonY ?? 250, moonR: opt.moonR ?? 230, pan });
+  ctx.fillStyle = '#0a0105'; ctx.fillRect(-200, GY - 4, W + 400, 300);
+  ctx.strokeStyle = 'rgba(255,90,60,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-200, GY - 4); ctx.lineTo(W + 200, GY - 4); ctx.stroke();
+  // tuiles
+  ctx.strokeStyle = 'rgba(255,80,60,0.12)'; ctx.lineWidth = 1.5;
+  for (let i = -10; i < 30; i++) { const x = ((i * 70 + pan * 1.0) % 2100) - 200; ctx.beginPath(); ctx.moveTo(x, GY); ctx.lineTo(x - 120, H + 60); ctx.stroke(); }
+}
+// poussière sous les pieds quand un combattant glisse
+function dust(ctx, x, d, seed) {
+  if (d < 0 || d > 0.6) return;
+  const r = rng(seed), u = d / 0.6;
+  for (let i = 0; i < 12; i++) { const a = -Math.PI * (0.1 + r() * 0.8), v = 60 + r() * 160; ctx.fillStyle = `rgba(90,60,70,${0.35 * (1 - u)})`; ctx.beginPath(); ctx.arc(x + Math.cos(a) * v * u, GY + Math.sin(a) * v * u * 0.5, 8 + 20 * u * r(), 0, TAU); ctx.fill(); }
+}
+
+S.demon_blade = (ctx, T) => {
+  const t = T.lt, bm = T.markLocal('blade') ?? 2.0;
+  rooftopScene(ctx, T.t, { moonX: 700, moonY: 280, moonR: 300 });
+  const g = easeOut(prog(t, bm - 0.9, bm + 0.15));
+  const P = lerpPose({ ...POSES.stretch, sword: { a: -0.4, len: 0 } }, { ...POSES.standDraw, sword: { a: 0.25, len: 124 } }, smooth(prog(t, bm - 1.2, bm - 0.6)));
+  P.sword = { a: P.sword.a, len: 124 * g };
+  const fx = 700, s = 2.5, face = -1;
+  figure(ctx, 'demon', { x: fx, y: 700, s, pose: P, rim: '#ff4050', face, wind: 2, tint: TN.red, swordA: 1 + 1.5 * (1 - g), E: { mouthShape: 'smirk', mouth: T.mouth('demon'), eyeOpen: 0.75, angry: 0.4 }, yaw: 0.5 }, T.t);
+  const Q = Ch.stretchPose(P, 1.1), hx = fx - Q.hF[0] * s, hy = 700 + Q.hF[1] * s;
+  // fils qui convergent vers la main
+  const r = rng(41), n = 46;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU, R0 = 300 + r() * 700, st = bm - 1.4 + r() * 0.6, u = easeIn(prog(t, st, st + 0.7));
+    if (u <= 0 || u >= 1) continue;
+    const R = R0 * (1 - u), sx = hx + Math.cos(a) * R, sy = hy + Math.sin(a) * R * 0.7;
+    ctx.strokeStyle = rgba('#ff3050', 0.85 * (1 - u * 0.3));
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo((sx + hx) / 2 + Math.sin(a * 3 + T.t * 4) * 60, (sy + hy) / 2 + Math.cos(a * 2) * 60, hx, hy); ctx.stroke();
+  }
+  ctx.restore();
+  const fl = prog(t, bm, bm + 0.4);
+  if (fl > 0 && fl < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; L.glowCircle(ctx, hx - 60, hy + 10, 260 * (1 - fl), '#ff2040', 0.9 * (1 - fl)); ctx.restore(); }
+  L.embers(ctx, T.t, { n: 30, color: '#ff3050', speed: 80 });
+};
+
+S.duel_charge = (ctx, T) => {
+  const t = T.lt, C = contactsOf(T), A = D.actionTimes(C), a = A[0] ?? 0.85, s = 1.8;
+  const dK = [{ t: 0, pose: 'run', x: 1380, y: GY }, { t: a - 0.3, pose: 'run', x: 900, y: GY, e: 'lin' }, { t: a - 0.14, pose: 'windup', x: 860, y: GY, e: 'io', short: true }, { t: a, pose: 'cut', x: 820, y: GY, e: 'snap' }, { t: a + 0.3, pose: 'cut', x: 860, y: GY, e: 'out' }];
+  const hit = D.alignX({ P: POSES.slash, x: 0, y: GY, rot: 0 }, s, 1, { P: POSES.cut, x: 820, y: GY, rot: 0 }, s, -1);
+  const rK = [{ t: 0, pose: 'run', x: -120, y: GY }, { t: a - 0.3, pose: 'run', x: hit - 140, y: GY, e: 'lin' }, { t: a - 0.14, pose: 'windup', x: hit - 60, y: GY, e: 'io', short: true }, { t: a, pose: 'slash', x: hit, y: GY, e: 'snap' }, { t: a + 0.3, pose: 'slash', x: hit - 40, y: GY, e: 'out' }];
+  const ta = D.makeWarp(C)(t);
+  const zz = 1 + 0.12 * Math.exp(-Math.max(0, t - (C[0] ?? 9)) * 4) * (t > (C[0] ?? 9) ? 1 : 0);
+  cam(ctx, 640, 420, zz, () => {
+    duelBg(ctx, T, -ta * 60);
+    if (ta < a) L.speedLines(ctx, T.t, { mode: 'h', n: 70, alpha: 0.35 });
+    D.drawDuel(ctx, T, { contacts: C, big: [1.8], fighters: { ren: { keys: rK, s, face: 1, opt: REN_F(), trailColor: BLUE }, demon: { keys: dK, s, face: -1, opt: DEM_F(), trailColor: RED } } });
+    dust(ctx, hit - 40, t - (C[0] ?? 9), 5); dust(ctx, 850, t - (C[0] ?? 9), 6);
+  });
+};
+
+S.duel_exchange = (ctx, T) => {
+  const t = T.lt, C = contactsOf(T), A = D.actionTimes(C), s = 1.75;
+  const beats = [
+    { att: 'ren', wind: 'high', hit: 'cut', def: 'parry', windT: 0.3, step: 40 },
+    { att: 'demon', wind: 'lowready', hit: 'sweep', def: 'parryLow', windT: 0.28, step: 30, push: 26 },
+    { att: 'ren', wind: 'lowready', hit: 'rise', def: 'guard', windT: 0.26, step: 20 },
+    { att: 'demon', wind: 'windup', hit: 'thrust', def: 'dodge', windT: 0.26, step: 40, push: 30 },
+    { att: 'ren', wind: 'windup', hit: 'lock', def: 'lock', windT: 0.3, step: 30, push: 8, recoil: 0, defT: 0.2 },
+  ];
+  const K = buildBeats(A, { ren: { pose: 'guard', x: 420 }, demon: { pose: 'guard', x: 860 } }, beats, s);
+  const ta = D.makeWarp(C)(t);
+  const rs = D.sample(K.ren, ta), ds = D.sample(K.demon, ta), mid = (rs.x + ds.x) / 2;
+  const pan = 640 - mid;
+  let zz = 1;
+  for (const c of C) if (t > c) zz += 0.06 * Math.exp(-(t - c) * 6);
+  ctx.save(); ctx.translate(pan, 0);
+  cam(ctx, mid, 500, zz * 1.18, () => {
+    duelBg(ctx, T, -pan * 1.5);
+    D.drawDuel(ctx, T, { contacts: C, big: [1, 1, 1, 1, 1.6], fighters: { ren: { keys: K.ren, s, face: 1, opt: REN_F(), trailColor: BLUE }, demon: { keys: K.demon, s, face: -1, opt: DEM_F(), trailColor: RED } } });
+    C.forEach((c, i) => dust(ctx, (i % 2 ? rs.x : ds.x), t - c, 20 + i));
+  });
+  ctx.restore();
+};
+
+S.duel_lock = (ctx, T) => {
+  const t = T.lt;
+  L.sky(ctx, [[0, '#07020a'], [1, '#3a0616']]);
+  L.speedLines(ctx, T.t, { cx: 640, cy: 330, n: 90, color: '#ff9080', alpha: 0.25, inner: 260 });
+  const push = Math.sin(T.t * 3.1) * 10 + Math.sin(T.t * 17) * 2.5;
+  bust(ctx, 'ren', { mouth: T.mouth('ren'), mouthShape: 'grit', angry: 1, eyeOpen: 0.9, glowIris: 0.3, blood: 1 }, tw(T.t), { x: 300 + push, y: 360, s: 1.9, rim: BLUE, rimDir: [5, -3], yaw: 0.42, rot: 0.04 });
+  bust(ctx, 'demon', { mouth: T.mouth('demon'), mouthShape: T.mouth('demon') > 0.05 ? 'smirk' : 'grit', angry: 0.5, eyeOpen: 0.8 }, tw(T.t), { x: 980 + push, y: 360, s: 1.9, rim: RED, rimDir: [-5, -3], flip: true, yaw: 0.42, rot: -0.04 });
+  // lames croisées
+  const cx = 640 + push, cy = 330;
+  blade(ctx, cx - 330, cy + 290, -0.72, 560, { color: '#dff4ff', glow: BLUE, glowA: 1.4, width: 14, line: '#0b0f1e', lw: 3 });
+  Ch.threadBlade(ctx, cx + 330, cy + 290, -Math.PI + 0.72, 560, T.t, 3, 1.4);
+  // étincelles de frottement
+  const k = Math.floor(T.t * 12);
+  for (let i = 0; i < 3; i++) L.sparks(ctx, cx + 4, cy + 4, ((T.t * 2.4 + i / 3) % 1) * 0.45, { n: 14, speed: 700, life: 0.45, seed: k * 3 + i });
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; L.glowCircle(ctx, cx, cy, 90 + 20 * Math.sin(T.t * 30), '#ffd27a', 0.8); ctx.restore();
+};
+
+S.duel_break = (ctx, T) => {
+  const t = T.lt, s = 1.75;
+  const sw = T.sfxLocal('swing_big')[0] ?? 0.25;
+  const rK = [{ t: 0, pose: 'lock', x: 470, y: GY }, { t: sw - 0.05, pose: 'dodge', x: 440, y: GY, e: 'snap' }, { t: sw + 0.25, pose: 'leap', x: 320, y: GY - 120, rot: -0.3, e: 'out' }, { t: sw + 0.55, pose: 'leap', x: 230, y: GY - 80, rot: -0.15, e: 'in' }, { t: sw + 0.8, pose: 'kneel', x: 200, y: GY, e: 'in' }, { t: sw + 1.2, pose: 'guard', x: 210, y: GY, e: 'io' }];
+  const dK = [{ t: 0, pose: 'lock', x: 800, y: GY }, { t: sw - 0.15, pose: 'lowready', x: 760, y: GY, e: 'io' }, { t: sw + 0.12, pose: 'sweep', x: 620, y: GY, e: 'snap' }, { t: sw + 0.5, pose: 'sweep', x: 600, y: GY, e: 'out' }, { t: sw + 1.1, pose: 'standDraw', x: 640, y: GY, e: 'io' }];
+  duelBg(ctx, T, 0);
+  D.drawDuel(ctx, T, { contacts: [], fighters: { demon: { keys: dK, s, face: -1, opt: DEM_F({ angry: 0.9, mouthShape: 'shout', mouth: 0.5, eyeOpen: 1 }), trailColor: RED, trailW: 10 }, ren: { keys: rK, s, face: 1, opt: REN_F(), trailColor: BLUE } } });
+  // onde rouge qui tranche le toit
+  // croissant rouge qui file au ras du toit
+  const q = prog(t, sw + 0.12, sw + 0.7);
+  if (q > 0 && q < 1) {
+    const x = lerp(560, -260, easeOut(q)), y = GY - 70, al = 1 - q * 0.7;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(x, y);
+    for (const [k, c, a] of [[1.25, '#ff2040', 0.35 * al], [1, '#ff4060', 0.8 * al], [0.7, '#ffe0e6', 0.95 * al]]) {
+      ctx.fillStyle = rgba(c, a); ctx.shadowColor = '#ff2040'; ctx.shadowBlur = 40;
+      ctx.beginPath(); ctx.moveTo(30 * k, -140 * k); ctx.quadraticCurveTo(-90 * k, 0, 30 * k, 140 * k); ctx.quadraticCurveTo(-40 * k, 0, 30 * k, -140 * k); ctx.fill();
+    }
+    ctx.restore();
+    L.speedLines(ctx, T.t, { mode: 'h', n: 30, alpha: 0.25 * al, color: '#ff8090' });
+  }
+  const cut = prog(t, sw + 0.2, sw + 0.5);
+  if (cut > 0) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = rgba('#ff6070', 0.9 * (1 - prog(t, sw + 0.6, sw + 1.3))); ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(780, GY + 6); ctx.lineTo(lerp(780, 160, cut), GY + 30); ctx.stroke(); ctx.restore(); }
+  dust(ctx, 200, t - (sw + 0.8), 33);
+};
+
+S.final_clash = (ctx, T) => {
+  const t = T.lt, C = contactsOf(T), c = C[0] ?? 0.3, a = c, s = 2.0;
+  L.fillAll(ctx, '#03030c');
+  L.speedLines(ctx, T.t, { mode: 'h', n: 140, alpha: 0.6, color: '#bfe6ff' });
+  const dK = [{ t: 0, pose: 'parry', x: 840, y: GY }, { t: a, pose: 'parry', x: 840, y: GY }, { t: a + 0.25, pose: 'hit', x: 900, y: GY, e: 'snap' }];
+  const hit = D.alignX({ P: POSES.slash, x: 0, y: GY, rot: 0 }, s, 1, { P: POSES.parry, x: 840, y: GY, rot: 0 }, s, -1);
+  const rK = [{ t: 0, pose: 'windup', x: hit - 400, y: GY }, { t: a - 0.06, pose: 'windup', x: hit - 60, y: GY, e: 'in' }, { t: a, pose: 'slash', x: hit, y: GY, e: 'snap' }, { t: a + 0.3, pose: 'follow', x: hit + 420, y: GY, e: 'out' }];
+  const shards = t > c + D.HS;
+  const dk = shards ? dK.map(k => ({ ...k, pose: { ...POSES[k.pose], sword: { a: POSES[k.pose].sword?.a ?? -1.3, len: 34 } } })) : dK;
+  L.fire(ctx, D.sample(rK, D.makeWarp(C)(t)).x - 160, GY - 140, 360, 240, T.t, { n: 50, seed: 4, size: 1.6 });
+  D.drawDuel(ctx, T, { contacts: C, big: [2.4], sparkColor: ['#9fd8ff'], fighters: { demon: { keys: dk, s, face: -1, opt: DEM_F({ eyeOpen: 1.15, pupil: 0.5, mouthShape: 'shout', mouth: 0.7, angry: 0.9 }), trail: false }, ren: { keys: rK, s, face: 1, opt: { ...REN_F(), swordA: 2 }, trailColor: BLUE, trailW: 12 } } });
+  // éclats de la lame de fils
+  if (shards) {
+    const d = t - c - D.HS, r = rng(61), cp = [840 - 30 * s - 40, GY - 166 * s - 40];
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 26; i++) {
+      const ang = -Math.PI * (0.1 + r() * 0.9) + 0.3, v = 300 + r() * 700, x = cp[0] + Math.cos(ang) * v * d + 200 * d, y = cp[1] + Math.sin(ang) * v * d + 600 * d * d;
+      ctx.fillStyle = rgba(i % 3 ? '#ff3050' : '#ffd0d8', clamp(1 - d / 0.9));
+      ctx.save(); ctx.translate(x, y); ctx.rotate(r() * TAU + d * 12); ctx.beginPath(); ctx.moveTo(0, -12 - r() * 14); ctx.lineTo(4, 0); ctx.lineTo(0, 10); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+  }
+};

@@ -44,6 +44,9 @@ def reverb_ir(seconds, decay, seed=1, bright=6000):
 def apply_fx(who, layers):
     """Retourne un signal stéréo (n,2) traité selon le personnage."""
     a = layers[0]
+    if who in ('ren', 'demon', 'narr', 'master', 'mystery'):  # voix d'homme : plus de coffre
+        sos = butter(2, 280, 'low', fs=SR, output='sos')
+        a = a + 0.45 * sosfilt(sos, a).astype(np.float32)
     if who == 'demon':
         sub = layers[1]
         a = a + 0.45 * sub
@@ -102,13 +105,13 @@ def main():
             v = VOICES[d['who']]
             sid = v['styles'][d['style']]
             speed = d['speed'] or v['speed']
-            pitch = v['pitch'] + (d['pitch'] or 0)
+            pitch = v['pitch'] + (d['pitch'] or 0) + v.get('style_pitch', {}).get(d['style'], 0)
             inton = d['inton'] or v['inton']
             layer = None
             if d['who'] == 'demon':
-                layer = pitch - 0.22
+                layer = pitch - 0.2
             if d['who'] == 'mystery':
-                layer = pitch - 0.3
+                layer = pitch - 0.25
             key = hashlib.md5(json.dumps([d['say'], sid, speed, pitch, inton, d['vol'], layer, d['who']]).encode()).hexdigest()[:12]
             path = os.path.join(VDIR, f'{li:03d}_{d["who"]}_{key}.wav')
             env_path = path + '.json'
